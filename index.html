@@ -1,0 +1,1275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Photo Resizer & Editor</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        .resize-handle {
+            position: absolute;
+            width: 12px;
+            height: 12px;
+            background: #3b82f6;
+            border: 2px solid white;
+            border-radius: 50%;
+            cursor: nwse-resize;
+            z-index: 10;
+        }
+        .resize-handle.se { bottom: -6px; right: -6px; cursor: nwse-resize; }
+        .resize-handle.sw { bottom: -6px; left: -6px; cursor: nesw-resize; }
+        .resize-handle.ne { top: -6px; right: -6px; cursor: nesw-resize; }
+        .resize-handle.nw { top: -6px; left: -6px; cursor: nwse-resize; }
+        .resize-handle.e { top: 50%; right: -6px; transform: translateY(-50%); cursor: ew-resize; }
+        .resize-handle.w { top: 50%; left: -6px; transform: translateY(-50%); cursor: ew-resize; }
+        .resize-handle.n { top: -6px; left: 50%; transform: translateX(-50%); cursor: ns-resize; }
+        .resize-handle.s { bottom: -6px; left: 50%; transform: translateX(-50%); cursor: ns-resize; }
+        
+        .image-container {
+            position: relative;
+            display: inline-block;
+            border: 2px dashed #3b82f6;
+        }
+        
+        .filter-btn.active {
+            ring: 2px;
+            ring-color: #3b82f6;
+            transform: scale(1.05);
+        }
+        
+        .checkerboard {
+            background-image: 
+                linear-gradient(45deg, #ccc 25%, transparent 25%), 
+                linear-gradient(-45deg, #ccc 25%, transparent 25%), 
+                linear-gradient(45deg, transparent 75%, #ccc 75%), 
+                linear-gradient(-45deg, transparent 75%, #ccc 75%);
+            background-size: 20px 20px;
+            background-position: 0 0, 0 10px, 10px -10px, -10px 0px;
+        }
+        
+        input[type="range"] {
+            -webkit-appearance: none;
+            height: 8px;
+            border-radius: 4px;
+            background: #e2e8f0;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            background: #3b82f6;
+            cursor: pointer;
+        }
+        
+        .tab-btn.active {
+            background: #3b82f6;
+            color: white;
+        }
+        
+        /* Crop Overlay Styles */
+        .crop-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 20;
+        }
+        
+        .crop-overlay.active {
+            pointer-events: auto;
+        }
+        
+        .crop-darkened {
+            position: absolute;
+            background: rgba(0, 0, 0, 0.6);
+        }
+        
+        .crop-selection {
+            position: absolute;
+            border: 2px dashed #fff;
+            box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.5);
+            cursor: move;
+        }
+        
+        .crop-handle {
+            position: absolute;
+            width: 10px;
+            height: 10px;
+            background: #fff;
+            border: 2px solid #3b82f6;
+            z-index: 25;
+        }
+        
+        .crop-handle.nw { top: -5px; left: -5px; cursor: nwse-resize; }
+        .crop-handle.ne { top: -5px; right: -5px; cursor: nesw-resize; }
+        .crop-handle.sw { bottom: -5px; left: -5px; cursor: nesw-resize; }
+        .crop-handle.se { bottom: -5px; right: -5px; cursor: nwse-resize; }
+        .crop-handle.n { top: -5px; left: 50%; transform: translateX(-50%); cursor: ns-resize; }
+        .crop-handle.s { bottom: -5px; left: 50%; transform: translateX(-50%); cursor: ns-resize; }
+        .crop-handle.e { top: 50%; right: -5px; transform: translateY(-50%); cursor: ew-resize; }
+        .crop-handle.w { top: 50%; left: -5px; transform: translateY(-50%); cursor: ew-resize; }
+        
+        .crop-info {
+            position: absolute;
+            bottom: 10px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0, 0, 0, 0.8);
+            color: white;
+            padding: 4px 10px;
+            border-radius: 4px;
+            font-size: 12px;
+            white-space: nowrap;
+        }
+        
+        .aspect-btn.active {
+            background: #3b82f6 !important;
+            color: white;
+        }
+    </style>
+</head>
+<body class="bg-gradient-to-br from-slate-900 via-purple-900 to-slate-900 min-h-screen">
+    <div class="container mx-auto px-4 py-8">
+        <!-- Header -->
+        <div class="text-center mb-8">
+            <h1 class="text-4xl font-bold text-white mb-2">
+                <i class="fas fa-image mr-3 text-blue-400"></i>Photo Resizer & Editor
+            </h1>
+            <p class="text-gray-400">Upload, resize, crop, apply filters, and download your images</p>
+        </div>
+
+        <div class="grid lg:grid-cols-3 gap-6">
+            <!-- Left Panel - Controls -->
+            <div class="lg:col-span-1 space-y-4">
+                <!-- Upload Section -->
+                <div class="bg-white/10 backdrop-blur-lg rounded-2xl p-6 border border-white/20">
+                    <h2 class="text-xl font-semibold text-white mb-4">
+                        <i class="fas fa-upload mr-2 text-blue-400"></i>Upload Image
+                    </h2>
+                    <label class="flex flex-col items-center justify-center w-full h-32 border-2 border-dashed border-blue-400/50 rounded-xl cursor-pointer hover:bg-blue-500/10 transition-all">
+                        <i class="fas fa-cloud-upload-alt text-4xl text-blue-400 mb-2"></i>
+                        <span class="text-gray-300 text-sm">Click to upload or drag & drop</span>
+                        <span class="text-gray-500 text-xs mt-1">PNG, JPG, JPEG</span>
+                        <input type="file" id="imageUpload" accept="image/*" class="hidden">
+                    </label>
+                </div>
+
+                <!-- Tabs -->
+                <div class="bg-white/10 backdrop-blur-lg rounded-2xl p-4 border border-white/20">
+                    <div class="flex gap-1 mb-4 flex-wrap">
+                        <button class="tab-btn active flex-1 py-2 px-2 rounded-lg text-xs font-medium transition-all" data-tab="resize">
+                            <i class="fas fa-expand-arrows-alt mr-1"></i>Resize
+                        </button>
+                        <button class="tab-btn flex-1 py-2 px-2 rounded-lg text-xs font-medium text-gray-300 hover:bg-white/10 transition-all" data-tab="crop">
+                            <i class="fas fa-crop-alt mr-1"></i>Crop
+                        </button>
+                        <button class="tab-btn flex-1 py-2 px-2 rounded-lg text-xs font-medium text-gray-300 hover:bg-white/10 transition-all" data-tab="background">
+                            <i class="fas fa-fill-drip mr-1"></i>BG
+                        </button>
+                        <button class="tab-btn flex-1 py-2 px-2 rounded-lg text-xs font-medium text-gray-300 hover:bg-white/10 transition-all" data-tab="filters">
+                            <i class="fas fa-magic mr-1"></i>Filters
+                        </button>
+                    </div>
+
+                    <!-- Resize Tab -->
+                    <div id="resize-tab" class="tab-content">
+                        <div class="space-y-4">
+                            <!-- Width -->
+                            <div>
+                                <label class="text-gray-300 text-sm mb-2 flex justify-between">
+                                    <span>Width (px)</span>
+                                    <span id="widthValue" class="text-blue-400">0</span>
+                                </label>
+                                <div class="flex gap-2">
+                                    <input type="range" id="widthSlider" min="10" max="2000" value="500" class="flex-1">
+                                    <input type="number" id="widthInput" min="10" max="5000" value="500" class="w-20 bg-white/10 border border-white/20 rounded-lg px-2 py-1 text-white text-center">
+                                </div>
+                            </div>
+                            <!-- Height -->
+                            <div>
+                                <label class="text-gray-300 text-sm mb-2 flex justify-between">
+                                    <span>Height (px)</span>
+                                    <span id="heightValue" class="text-blue-400">0</span>
+                                </label>
+                                <div class="flex gap-2">
+                                    <input type="range" id="heightSlider" min="10" max="2000" value="500" class="flex-1">
+                                    <input type="number" id="heightInput" min="10" max="5000" value="500" class="w-20 bg-white/10 border border-white/20 rounded-lg px-2 py-1 text-white text-center">
+                                </div>
+                            </div>
+                            <!-- Lock Aspect Ratio -->
+                            <div class="flex items-center gap-2">
+                                <input type="checkbox" id="lockRatio" checked class="w-4 h-4 rounded">
+                                <label for="lockRatio" class="text-gray-300 text-sm">
+                                    <i class="fas fa-lock mr-1"></i>Lock Aspect Ratio
+                                </label>
+                            </div>
+                            <!-- Preset Sizes -->
+                            <div>
+                                <label class="text-gray-300 text-sm mb-2 block">Preset Sizes</label>
+                                <div class="grid grid-cols-3 gap-2">
+                                    <button class="preset-btn bg-white/10 hover:bg-blue-500/30 text-white text-xs py-2 rounded-lg transition-all" data-width="800" data-height="600">800×600</button>
+                                    <button class="preset-btn bg-white/10 hover:bg-blue-500/30 text-white text-xs py-2 rounded-lg transition-all" data-width="1024" data-height="768">1024×768</button>
+                                    <button class="preset-btn bg-white/10 hover:bg-blue-500/30 text-white text-xs py-2 rounded-lg transition-all" data-width="1920" data-height="1080">1920×1080</button>
+                                    <button class="preset-btn bg-white/10 hover:bg-blue-500/30 text-white text-xs py-2 rounded-lg transition-all" data-width="500" data-height="500">500×500</button>
+                                    <button class="preset-btn bg-white/10 hover:bg-blue-500/30 text-white text-xs py-2 rounded-lg transition-all" data-width="1080" data-height="1080">1080×1080</button>
+                                    <button class="preset-btn bg-white/10 hover:bg-blue-500/30 text-white text-xs py-2 rounded-lg transition-all" data-width="1200" data-height="628">FB Cover</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Crop Tab -->
+                    <div id="crop-tab" class="tab-content hidden">
+                        <div class="space-y-4">
+                            <p class="text-gray-400 text-sm">Select an area to crop your image</p>
+                            
+                            <!-- Aspect Ratio Presets -->
+                            <div>
+                                <label class="text-gray-300 text-sm mb-2 block">Aspect Ratio</label>
+                                <div class="grid grid-cols-4 gap-2">
+                                    <button class="aspect-btn active bg-white/10 hover:bg-blue-500/30 text-white text-xs py-2 rounded-lg transition-all" data-ratio="free">
+                                        <i class="fas fa-unlock mr-1"></i>Free
+                                    </button>
+                                    <button class="aspect-btn bg-white/10 hover:bg-blue-500/30 text-white text-xs py-2 rounded-lg transition-all" data-ratio="1:1">
+                                        1:1
+                                    </button>
+                                    <button class="aspect-btn bg-white/10 hover:bg-blue-500/30 text-white text-xs py-2 rounded-lg transition-all" data-ratio="4:3">
+                                        4:3
+                                    </button>
+                                    <button class="aspect-btn bg-white/10 hover:bg-blue-500/30 text-white text-xs py-2 rounded-lg transition-all" data-ratio="16:9">
+                                        16:9
+                                    </button>
+                                    <button class="aspect-btn bg-white/10 hover:bg-blue-500/30 text-white text-xs py-2 rounded-lg transition-all" data-ratio="3:2">
+                                        3:2
+                                    </button>
+                                    <button class="aspect-btn bg-white/10 hover:bg-blue-500/30 text-white text-xs py-2 rounded-lg transition-all" data-ratio="2:3">
+                                        2:3
+                                    </button>
+                                    <button class="aspect-btn bg-white/10 hover:bg-blue-500/30 text-white text-xs py-2 rounded-lg transition-all" data-ratio="9:16">
+                                        9:16
+                                    </button>
+                                    <button class="aspect-btn bg-white/10 hover:bg-blue-500/30 text-white text-xs py-2 rounded-lg transition-all" data-ratio="5:4">
+                                        5:4
+                                    </button>
+                                </div>
+                            </div>
+                            
+                            <!-- Crop Dimensions Display -->
+                            <div class="bg-white/5 rounded-lg p-3">
+                                <div class="grid grid-cols-2 gap-3 text-sm">
+                                    <div>
+                                        <span class="text-gray-400">X:</span>
+                                        <span id="cropX" class="text-white ml-1">0</span>
+                                    </div>
+                                    <div>
+                                        <span class="text-gray-400">Y:</span>
+                                        <span id="cropY" class="text-white ml-1">0</span>
+                                    </div>
+                                    <div>
+                                        <span class="text-gray-400">Width:</span>
+                                        <span id="cropW" class="text-blue-400 ml-1">0</span>
+                                    </div>
+                                    <div>
+                                        <span class="text-gray-400">Height:</span>
+                                        <span id="cropH" class="text-blue-400 ml-1">0</span>
+                                    </div>
+                                </div>
+                            </div>
+                            
+                            <!-- Crop Actions -->
+                            <div class="flex gap-2">
+                                <button id="startCropBtn" disabled class="flex-1 bg-blue-500 hover:bg-blue-600 disabled:opacity-50 disabled:cursor-not-allowed text-white py-2 rounded-lg transition-all">
+                                    <i class="fas fa-crop-alt mr-2"></i>Start Crop
+                                </button>
+                                <button id="resetCropBtn" disabled class="flex-1 bg-gray-600 hover:bg-gray-700 disabled:opacity-50 disabled:cursor-not-allowed text-white py-2 rounded-lg transition-all">
+                                    <i class="fas fa-undo mr-2"></i>Reset
+                                </button>
+                            </div>
+                            <button id="applyCropBtn" disabled class="w-full bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white py-2 rounded-lg font-semibold transition-all">
+                                <i class="fas fa-check mr-2"></i>Apply Crop
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Background Tab -->
+                    <div id="background-tab" class="tab-content hidden">
+                        <div class="space-y-4">
+                            <p class="text-gray-400 text-sm">Change background color for PNG images with transparency</p>
+                            <div>
+                                <label class="text-gray-300 text-sm mb-2 block">Background Color</label>
+                                <div class="flex gap-2">
+                                    <input type="color" id="bgColor" value="#ffffff" class="w-12 h-10 rounded-lg cursor-pointer border-0">
+                                    <input type="text" id="bgColorText" value="#ffffff" class="flex-1 bg-white/10 border border-white/20 rounded-lg px-3 text-white">
+                                </div>
+                            </div>
+                            <div class="grid grid-cols-6 gap-2">
+                                <button class="color-preset w-8 h-8 rounded-lg bg-white border-2 border-gray-300" data-color="#ffffff"></button>
+                                <button class="color-preset w-8 h-8 rounded-lg bg-black border-2 border-gray-600" data-color="#000000"></button>
+                                <button class="color-preset w-8 h-8 rounded-lg bg-red-500" data-color="#ef4444"></button>
+                                <button class="color-preset w-8 h-8 rounded-lg bg-green-500" data-color="#22c55e"></button>
+                                <button class="color-preset w-8 h-8 rounded-lg bg-blue-500" data-color="#3b82f6"></button>
+                                <button class="color-preset w-8 h-8 rounded-lg bg-yellow-400" data-color="#facc15"></button>
+                                <button class="color-preset w-8 h-8 rounded-lg bg-purple-500" data-color="#a855f7"></button>
+                                <button class="color-preset w-8 h-8 rounded-lg bg-pink-500" data-color="#ec4899"></button>
+                                <button class="color-preset w-8 h-8 rounded-lg bg-orange-500" data-color="#f97316"></button>
+                                <button class="color-preset w-8 h-8 rounded-lg bg-teal-500" data-color="#14b8a6"></button>
+                                <button class="color-preset w-8 h-8 rounded-lg bg-gray-500" data-color="#6b7280"></button>
+                                <button class="color-preset w-8 h-8 rounded-lg checkerboard" data-color="transparent"></button>
+                            </div>
+                            <button id="applyBg" class="w-full bg-blue-500 hover:bg-blue-600 text-white py-2 rounded-lg transition-all">
+                                <i class="fas fa-check mr-2"></i>Apply Background
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Filters Tab -->
+                    <div id="filters-tab" class="tab-content hidden">
+                        <div class="space-y-4">
+                            <!-- Filter Presets -->
+                            <div class="grid grid-cols-3 gap-2">
+                                <button class="filter-btn bg-white/10 hover:bg-blue-500/30 text-white text-xs py-3 rounded-lg transition-all" data-filter="none">
+                                    <i class="fas fa-ban block text-lg mb-1"></i>None
+                                </button>
+                                <button class="filter-btn bg-white/10 hover:bg-blue-500/30 text-white text-xs py-3 rounded-lg transition-all" data-filter="grayscale">
+                                    <i class="fas fa-adjust block text-lg mb-1"></i>Grayscale
+                                </button>
+                                <button class="filter-btn bg-white/10 hover:bg-blue-500/30 text-white text-xs py-3 rounded-lg transition-all" data-filter="sepia">
+                                    <i class="fas fa-sun block text-lg mb-1"></i>Sepia
+                                </button>
+                                <button class="filter-btn bg-white/10 hover:bg-blue-500/30 text-white text-xs py-3 rounded-lg transition-all" data-filter="invert">
+                                    <i class="fas fa-exchange-alt block text-lg mb-1"></i>Invert
+                                </button>
+                                <button class="filter-btn bg-white/10 hover:bg-blue-500/30 text-white text-xs py-3 rounded-lg transition-all" data-filter="vintage">
+                                    <i class="fas fa-camera-retro block text-lg mb-1"></i>Vintage
+                                </button>
+                                <button class="filter-btn bg-white/10 hover:bg-blue-500/30 text-white text-xs py-3 rounded-lg transition-all" data-filter="cool">
+                                    <i class="fas fa-snowflake block text-lg mb-1"></i>Cool
+                                </button>
+                            </div>
+                            <!-- Custom Adjustments -->
+                            <div>
+                                <label class="text-gray-300 text-sm mb-2 flex justify-between">
+                                    <span>Brightness</span>
+                                    <span id="brightnessValue" class="text-blue-400">100%</span>
+                                </label>
+                                <input type="range" id="brightness" min="0" max="200" value="100" class="w-full">
+                            </div>
+                            <div>
+                                <label class="text-gray-300 text-sm mb-2 flex justify-between">
+                                    <span>Contrast</span>
+                                    <span id="contrastValue" class="text-blue-400">100%</span>
+                                </label>
+                                <input type="range" id="contrast" min="0" max="200" value="100" class="w-full">
+                            </div>
+                            <div>
+                                <label class="text-gray-300 text-sm mb-2 flex justify-between">
+                                    <span>Saturation</span>
+                                    <span id="saturationValue" class="text-blue-400">100%</span>
+                                </label>
+                                <input type="range" id="saturation" min="0" max="200" value="100" class="w-full">
+                            </div>
+                            <div>
+                                <label class="text-gray-300 text-sm mb-2 flex justify-between">
+                                    <span>Blur</span>
+                                    <span id="blurValue" class="text-blue-400">0px</span>
+                                </label>
+                                <input type="range" id="blur" min="0" max="20" value="0" class="w-full">
+                            </div>
+                            <button id="resetFilters" class="w-full bg-gray-600 hover:bg-gray-700 text-white py-2 rounded-lg transition-all">
+                                <i class="fas fa-undo mr-2"></i>Reset Filters
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Download Section -->
+                <div class="bg-white/10 backdrop-blur-lg rounded-2xl p-6 border border-white/20">
+                    <h2 class="text-xl font-semibold text-white mb-4">
+                        <i class="fas fa-download mr-2 text-green-400"></i>Download
+                    </h2>
+                    <div class="space-y-3">
+                        <div>
+                            <label class="text-gray-300 text-sm mb-2 block">Format</label>
+                            <select id="downloadFormat" class="w-full bg-white/10 border border-white/20 rounded-lg px-3 py-2 text-white">
+                                <option value="png" class="bg-gray-800">PNG</option>
+                                <option value="jpeg" class="bg-gray-800">JPEG</option>
+                                <option value="jpg" class="bg-gray-800">JPG</option>
+                            </select>
+                        </div>
+                        <div id="qualitySection">
+                            <label class="text-gray-300 text-sm mb-2 flex justify-between">
+                                <span>Quality</span>
+                                <span id="qualityValue" class="text-blue-400">90%</span>
+                            </label>
+                            <input type="range" id="quality" min="10" max="100" value="90" class="w-full">
+                        </div>
+                        <button id="downloadBtn" disabled class="w-full bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white py-3 rounded-lg font-semibold transition-all">
+                            <i class="fas fa-download mr-2"></i>Download Image
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right Panel - Preview -->
+            <div class="lg:col-span-2">
+                <div class="bg-white/10 backdrop-blur-lg rounded-2xl p-6 border border-white/20 h-full">
+                    <div class="flex justify-between items-center mb-4">
+                        <h2 class="text-xl font-semibold text-white">
+                            <i class="fas fa-eye mr-2 text-purple-400"></i>Preview
+                        </h2>
+                        <div id="imageInfo" class="text-gray-400 text-sm hidden">
+                            <span id="originalSizeDisplay"></span> → <span id="newSize" class="text-blue-400"></span>
+                        </div>
+                    </div>
+                    
+                    <!-- Canvas Preview Area -->
+                    <div id="previewArea" class="min-h-[500px] flex items-center justify-center rounded-xl overflow-hidden checkerboard relative">
+                        <div id="placeholder" class="text-center">
+                            <i class="fas fa-image text-6xl text-gray-500 mb-4"></i>
+                            <p class="text-gray-400">Upload an image to get started</p>
+                            <p class="text-gray-500 text-sm mt-2">Drag the handles to resize manually</p>
+                        </div>
+                        
+                        <div id="imageWrapper" class="image-container hidden">
+                            <canvas id="previewCanvas"></canvas>
+                            <!-- Resize Handles -->
+                            <div class="resize-handle nw" data-handle="nw"></div>
+                            <div class="resize-handle n" data-handle="n"></div>
+                            <div class="resize-handle ne" data-handle="ne"></div>
+                            <div class="resize-handle e" data-handle="e"></div>
+                            <div class="resize-handle se" data-handle="se"></div>
+                            <div class="resize-handle s" data-handle="s"></div>
+                            <div class="resize-handle sw" data-handle="sw"></div>
+                            <div class="resize-handle w" data-handle="w"></div>
+                            
+                            <!-- Crop Overlay -->
+                            <div id="cropOverlay" class="crop-overlay hidden">
+                                <div id="cropSelection" class="crop-selection">
+                                    <div class="crop-handle nw" data-crop-handle="nw"></div>
+                                    <div class="crop-handle n" data-crop-handle="n"></div>
+                                    <div class="crop-handle ne" data-crop-handle="ne"></div>
+                                    <div class="crop-handle e" data-crop-handle="e"></div>
+                                    <div class="crop-handle se" data-crop-handle="se"></div>
+                                    <div class="crop-handle s" data-crop-handle="s"></div>
+                                    <div class="crop-handle sw" data-crop-handle="sw"></div>
+                                    <div class="crop-handle w" data-crop-handle="w"></div>
+                                    <div class="crop-info" id="cropInfoOverlay">0 × 0</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- Quick Actions -->
+                    <div class="flex gap-2 mt-4 flex-wrap">
+                        <button id="resetBtn" disabled class="bg-white/10 hover:bg-white/20 disabled:opacity-50 text-white px-4 py-2 rounded-lg text-sm transition-all">
+                            <i class="fas fa-undo mr-1"></i>Reset All
+                        </button>
+                        <button id="fitToScreen" disabled class="bg-white/10 hover:bg-white/20 disabled:opacity-50 text-white px-4 py-2 rounded-lg text-sm transition-all">
+                            <i class="fas fa-compress-arrows-alt mr-1"></i>Fit to Screen
+                        </button>
+                        <button id="originalSizeBtn" disabled class="bg-white/10 hover:bg-white/20 disabled:opacity-50 text-white px-4 py-2 rounded-lg text-sm transition-all">
+                            <i class="fas fa-expand mr-1"></i>Original Size
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // State
+        let originalImage = null;
+        let currentWidth = 0;
+        let currentHeight = 0;
+        let originalWidth = 0;
+        let originalHeight = 0;
+        let aspectRatio = 1;
+        let backgroundColor = 'transparent';
+        let filters = {
+            brightness: 100,
+            contrast: 100,
+            saturation: 100,
+            blur: 0,
+            grayscale: 0,
+            sepia: 0,
+            invert: 0,
+            hueRotate: 0
+        };
+
+        // Crop State
+        let isCropMode = false;
+        let cropAspectRatio = null; // null = free
+        let cropData = { x: 0, y: 0, width: 0, height: 0 };
+        let isCropping = false;
+        let cropAction = null; // 'move', 'nw', 'ne', 'sw', 'se', 'n', 's', 'e', 'w'
+        let cropStartX = 0;
+        let cropStartY = 0;
+        let cropStartData = {};
+
+        // DOM Elements
+        const imageUpload = document.getElementById('imageUpload');
+        const previewCanvas = document.getElementById('previewCanvas');
+        const ctx = previewCanvas.getContext('2d');
+        const imageWrapper = document.getElementById('imageWrapper');
+        const placeholder = document.getElementById('placeholder');
+        const widthSlider = document.getElementById('widthSlider');
+        const heightSlider = document.getElementById('heightSlider');
+        const widthInput = document.getElementById('widthInput');
+        const heightInput = document.getElementById('heightInput');
+        const lockRatio = document.getElementById('lockRatio');
+        const downloadBtn = document.getElementById('downloadBtn');
+        const downloadFormat = document.getElementById('downloadFormat');
+        const quality = document.getElementById('quality');
+        const qualitySection = document.getElementById('qualitySection');
+        
+        // Crop Elements
+        const cropOverlay = document.getElementById('cropOverlay');
+        const cropSelection = document.getElementById('cropSelection');
+        const cropInfoOverlay = document.getElementById('cropInfoOverlay');
+
+        // Tab Navigation
+        document.querySelectorAll('.tab-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+                document.querySelectorAll('.tab-content').forEach(c => c.classList.add('hidden'));
+                btn.classList.add('active');
+                document.getElementById(`${btn.dataset.tab}-tab`).classList.remove('hidden');
+                
+                // Exit crop mode if switching tabs
+                if (btn.dataset.tab !== 'crop' && isCropMode) {
+                    exitCropMode();
+                }
+            });
+        });
+
+        // Image Upload
+        imageUpload.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = (event) => {
+                    originalImage = new Image();
+                    originalImage.onload = () => {
+                        originalWidth = originalImage.width;
+                        originalHeight = originalImage.height;
+                        currentWidth = originalWidth;
+                        currentHeight = originalHeight;
+                        aspectRatio = originalWidth / originalHeight;
+                        
+                        updateSliders();
+                        renderImage();
+                        
+                        placeholder.classList.add('hidden');
+                        imageWrapper.classList.remove('hidden');
+                        document.getElementById('imageInfo').classList.remove('hidden');
+                        document.getElementById('originalSizeDisplay').textContent = `${originalWidth}×${originalHeight}`;
+                        
+                        // Enable buttons
+                        downloadBtn.disabled = false;
+                        document.getElementById('resetBtn').disabled = false;
+                        document.getElementById('fitToScreen').disabled = false;
+                        document.getElementById('originalSizeBtn').disabled = false;
+                        document.getElementById('startCropBtn').disabled = false;
+                        document.getElementById('resetCropBtn').disabled = false;
+                    };
+                    originalImage.src = event.target.result;
+                };
+                reader.readAsDataURL(file);
+            }
+        });
+
+        // Update Sliders
+        function updateSliders() {
+            widthSlider.value = Math.min(currentWidth, 2000);
+            heightSlider.value = Math.min(currentHeight, 2000);
+            widthInput.value = currentWidth;
+            heightInput.value = currentHeight;
+            document.getElementById('widthValue').textContent = currentWidth;
+            document.getElementById('heightValue').textContent = currentHeight;
+            document.getElementById('newSize').textContent = `${currentWidth}×${currentHeight}`;
+        }
+
+        // Render Image
+        function renderImage() {
+            if (!originalImage) return;
+            
+            previewCanvas.width = currentWidth;
+            previewCanvas.height = currentHeight;
+            
+            // Apply background
+            if (backgroundColor !== 'transparent') {
+                ctx.fillStyle = backgroundColor;
+                ctx.fillRect(0, 0, currentWidth, currentHeight);
+            } else {
+                ctx.clearRect(0, 0, currentWidth, currentHeight);
+            }
+            
+            // Apply filters
+            ctx.filter = `
+                brightness(${filters.brightness}%)
+                contrast(${filters.contrast}%)
+                saturate(${filters.saturation}%)
+                blur(${filters.blur}px)
+                grayscale(${filters.grayscale}%)
+                sepia(${filters.sepia}%)
+                invert(${filters.invert}%)
+                hue-rotate(${filters.hueRotate}deg)
+            `;
+            
+            ctx.drawImage(originalImage, 0, 0, currentWidth, currentHeight);
+            ctx.filter = 'none';
+        }
+
+        // Width/Height Controls
+        widthSlider.addEventListener('input', (e) => {
+            currentWidth = parseInt(e.target.value);
+            if (lockRatio.checked) {
+                currentHeight = Math.round(currentWidth / aspectRatio);
+            }
+            updateSliders();
+            renderImage();
+        });
+
+        heightSlider.addEventListener('input', (e) => {
+            currentHeight = parseInt(e.target.value);
+            if (lockRatio.checked) {
+                currentWidth = Math.round(currentHeight * aspectRatio);
+            }
+            updateSliders();
+            renderImage();
+        });
+
+        widthInput.addEventListener('change', (e) => {
+            currentWidth = parseInt(e.target.value) || currentWidth;
+            if (lockRatio.checked) {
+                currentHeight = Math.round(currentWidth / aspectRatio);
+            }
+            updateSliders();
+            renderImage();
+        });
+
+        heightInput.addEventListener('change', (e) => {
+            currentHeight = parseInt(e.target.value) || currentHeight;
+            if (lockRatio.checked) {
+                currentWidth = Math.round(currentHeight * aspectRatio);
+            }
+            updateSliders();
+            renderImage();
+        });
+
+        // Preset Sizes
+        document.querySelectorAll('.preset-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                if (!originalImage) return;
+                currentWidth = parseInt(btn.dataset.width);
+                currentHeight = parseInt(btn.dataset.height);
+                aspectRatio = currentWidth / currentHeight;
+                lockRatio.checked = false;
+                updateSliders();
+                renderImage();
+            });
+        });
+
+        // Background Color
+        const bgColor = document.getElementById('bgColor');
+        const bgColorText = document.getElementById('bgColorText');
+
+        bgColor.addEventListener('input', (e) => {
+            bgColorText.value = e.target.value;
+        });
+
+        bgColorText.addEventListener('change', (e) => {
+            bgColor.value = e.target.value;
+        });
+
+        document.querySelectorAll('.color-preset').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const color = btn.dataset.color;
+                if (color !== 'transparent') {
+                    bgColor.value = color;
+                    bgColorText.value = color;
+                } else {
+                    bgColorText.value = 'transparent';
+                }
+            });
+        });
+
+        document.getElementById('applyBg').addEventListener('click', () => {
+            backgroundColor = bgColorText.value;
+            renderImage();
+        });
+
+        // Filters
+        document.querySelectorAll('.filter-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active', 'ring-2', 'ring-blue-500'));
+                btn.classList.add('active', 'ring-2', 'ring-blue-500');
+                
+                // Reset custom filters
+                filters = {
+                    brightness: 100,
+                    contrast: 100,
+                    saturation: 100,
+                    blur: 0,
+                    grayscale: 0,
+                    sepia: 0,
+                    invert: 0,
+                    hueRotate: 0
+                };
+                
+                switch(btn.dataset.filter) {
+                    case 'grayscale':
+                        filters.grayscale = 100;
+                        break;
+                    case 'sepia':
+                        filters.sepia = 100;
+                        break;
+                    case 'invert':
+                        filters.invert = 100;
+                        break;
+                    case 'vintage':
+                        filters.sepia = 50;
+                        filters.contrast = 120;
+                        filters.brightness = 90;
+                        break;
+                    case 'cool':
+                        filters.hueRotate = 180;
+                        filters.saturation = 120;
+                        break;
+                }
+                
+                updateFilterSliders();
+                renderImage();
+            });
+        });
+
+        // Custom Filter Controls
+        document.getElementById('brightness').addEventListener('input', (e) => {
+            filters.brightness = e.target.value;
+            document.getElementById('brightnessValue').textContent = `${e.target.value}%`;
+            renderImage();
+        });
+
+        document.getElementById('contrast').addEventListener('input', (e) => {
+            filters.contrast = e.target.value;
+            document.getElementById('contrastValue').textContent = `${e.target.value}%`;
+            renderImage();
+        });
+
+        document.getElementById('saturation').addEventListener('input', (e) => {
+            filters.saturation = e.target.value;
+            document.getElementById('saturationValue').textContent = `${e.target.value}%`;
+            renderImage();
+        });
+
+        document.getElementById('blur').addEventListener('input', (e) => {
+            filters.blur = e.target.value;
+            document.getElementById('blurValue').textContent = `${e.target.value}px`;
+            renderImage();
+        });
+
+        function updateFilterSliders() {
+            document.getElementById('brightness').value = filters.brightness;
+            document.getElementById('brightnessValue').textContent = `${filters.brightness}%`;
+            document.getElementById('contrast').value = filters.contrast;
+            document.getElementById('contrastValue').textContent = `${filters.contrast}%`;
+            document.getElementById('saturation').value = filters.saturation;
+            document.getElementById('saturationValue').textContent = `${filters.saturation}%`;
+            document.getElementById('blur').value = filters.blur;
+            document.getElementById('blurValue').textContent = `${filters.blur}px`;
+        }
+
+        document.getElementById('resetFilters').addEventListener('click', () => {
+            filters = {
+                brightness: 100,
+                contrast: 100,
+                saturation: 100,
+                blur: 0,
+                grayscale: 0,
+                sepia: 0,
+                invert: 0,
+                hueRotate: 0
+            };
+            document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active', 'ring-2', 'ring-blue-500'));
+            updateFilterSliders();
+            renderImage();
+        });
+
+        // Download
+        downloadFormat.addEventListener('change', (e) => {
+            qualitySection.style.display = e.target.value === 'png' ? 'none' : 'block';
+        });
+
+        quality.addEventListener('input', (e) => {
+            document.getElementById('qualityValue').textContent = `${e.target.value}%`;
+        });
+
+        downloadBtn.addEventListener('click', () => {
+            if (!originalImage) return;
+            
+            const format = downloadFormat.value;
+            const qualityVal = quality.value / 100;
+            
+            let mimeType = 'image/png';
+            if (format === 'jpeg' || format === 'jpg') {
+                mimeType = 'image/jpeg';
+            }
+            
+            // Create download canvas with proper background for JPEG
+            const downloadCanvas = document.createElement('canvas');
+            downloadCanvas.width = currentWidth;
+            downloadCanvas.height = currentHeight;
+            const downloadCtx = downloadCanvas.getContext('2d');
+            
+            // For JPEG, ensure white background if transparent
+            if (mimeType === 'image/jpeg' && backgroundColor === 'transparent') {
+                downloadCtx.fillStyle = '#ffffff';
+                downloadCtx.fillRect(0, 0, currentWidth, currentHeight);
+            } else if (backgroundColor !== 'transparent') {
+                downloadCtx.fillStyle = backgroundColor;
+                downloadCtx.fillRect(0, 0, currentWidth, currentHeight);
+            }
+            
+            // Apply filters
+            downloadCtx.filter = `
+                brightness(${filters.brightness}%)
+                contrast(${filters.contrast}%)
+                saturate(${filters.saturation}%)
+                blur(${filters.blur}px)
+                grayscale(${filters.grayscale}%)
+                sepia(${filters.sepia}%)
+                invert(${filters.invert}%)
+                hue-rotate(${filters.hueRotate}deg)
+            `;
+            
+            downloadCtx.drawImage(originalImage, 0, 0, currentWidth, currentHeight);
+            
+            const link = document.createElement('a');
+            link.download = `edited-image.${format}`;
+            link.href = downloadCanvas.toDataURL(mimeType, qualityVal);
+            link.click();
+        });
+
+        // Reset
+        document.getElementById('resetBtn').addEventListener('click', () => {
+            if (!originalImage) return;
+            currentWidth = originalWidth;
+            currentHeight = originalHeight;
+            aspectRatio = originalWidth / originalHeight;
+            backgroundColor = 'transparent';
+            filters = {
+                brightness: 100,
+                contrast: 100,
+                saturation: 100,
+                blur: 0,
+                grayscale: 0,
+                sepia: 0,
+                invert: 0,
+                hueRotate: 0
+            };
+            updateSliders();
+            updateFilterSliders();
+            renderImage();
+            exitCropMode();
+        });
+
+        // Fit to Screen
+        document.getElementById('fitToScreen').addEventListener('click', () => {
+            if (!originalImage) return;
+            const container = document.getElementById('previewArea');
+            const maxWidth = container.clientWidth - 40;
+            const maxHeight = container.clientHeight - 40;
+            
+            const scale = Math.min(maxWidth / originalWidth, maxHeight / originalHeight, 1);
+            currentWidth = Math.round(originalWidth * scale);
+            currentHeight = Math.round(originalHeight * scale);
+            
+            updateSliders();
+            renderImage();
+        });
+
+        // Original Size
+        document.getElementById('originalSizeBtn').addEventListener('click', () => {
+            if (!originalImage) return;
+            currentWidth = originalWidth;
+            currentHeight = originalHeight;
+            updateSliders();
+            renderImage();
+        });
+
+        // Manual Resize Handles
+        let isResizing = false;
+        let currentHandle = null;
+        let startX, startY, startWidth, startHeight;
+
+        document.querySelectorAll('.resize-handle').forEach(handle => {
+            handle.addEventListener('mousedown', (e) => {
+                if (!originalImage || isCropMode) return;
+                isResizing = true;
+                currentHandle = handle.dataset.handle;
+                startX = e.clientX;
+                startY = e.clientY;
+                startWidth = currentWidth;
+                startHeight = currentHeight;
+                e.preventDefault();
+            });
+        });
+
+        document.addEventListener('mousemove', (e) => {
+            if (isResizing && !isCropMode) {
+                const deltaX = e.clientX - startX;
+                const deltaY = e.clientY - startY;
+                
+                let newWidth = startWidth;
+                let newHeight = startHeight;
+                
+                switch(currentHandle) {
+                    case 'se':
+                        newWidth = Math.max(50, startWidth + deltaX);
+                        newHeight = lockRatio.checked ? newWidth / aspectRatio : Math.max(50, startHeight + deltaY);
+                        break;
+                    case 'e':
+                        newWidth = Math.max(50, startWidth + deltaX);
+                        if (lockRatio.checked) newHeight = newWidth / aspectRatio;
+                        break;
+                    case 's':
+                        newHeight = Math.max(50, startHeight + deltaY);
+                        if (lockRatio.checked) newWidth = newHeight * aspectRatio;
+                        break;
+                    case 'sw':
+                        newWidth = Math.max(50, startWidth - deltaX);
+                        newHeight = lockRatio.checked ? newWidth / aspectRatio : Math.max(50, startHeight + deltaY);
+                        break;
+                    case 'ne':
+                        newWidth = Math.max(50, startWidth + deltaX);
+                        newHeight = lockRatio.checked ? newWidth / aspectRatio : Math.max(50, startHeight - deltaY);
+                        break;
+                    case 'nw':
+                        newWidth = Math.max(50, startWidth - deltaX);
+                        newHeight = lockRatio.checked ? newWidth / aspectRatio : Math.max(50, startHeight - deltaY);
+                        break;
+                    case 'n':
+                        newHeight = Math.max(50, startHeight - deltaY);
+                        if (lockRatio.checked) newWidth = newHeight * aspectRatio;
+                        break;
+                    case 'w':
+                        newWidth = Math.max(50, startWidth - deltaX);
+                        if (lockRatio.checked) newHeight = newWidth / aspectRatio;
+                        break;
+                }
+                
+                currentWidth = Math.round(newWidth);
+                currentHeight = Math.round(newHeight);
+                updateSliders();
+                renderImage();
+            }
+            
+            // Handle crop movement
+            if (isCropping && isCropMode) {
+                handleCropMove(e);
+            }
+        });
+
+        document.addEventListener('mouseup', () => {
+            isResizing = false;
+            currentHandle = null;
+            isCropping = false;
+            cropAction = null;
+        });
+
+        // ============== CROP FUNCTIONALITY ==============
+        
+        // Aspect Ratio Buttons
+        document.querySelectorAll('.aspect-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.aspect-btn').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                
+                const ratio = btn.dataset.ratio;
+                if (ratio === 'free') {
+                    cropAspectRatio = null;
+                } else {
+                    const [w, h] = ratio.split(':').map(Number);
+                    cropAspectRatio = w / h;
+                }
+                
+                // Update crop selection if active
+                if (isCropMode && cropData.width > 0 && cropData.height > 0) {
+                    if (cropAspectRatio) {
+                        // Adjust crop to match aspect ratio
+                        const newHeight = cropData.width / cropAspectRatio;
+                        if (cropData.y + newHeight <= currentHeight) {
+                            cropData.height = newHeight;
+                        } else {
+                            cropData.height = currentHeight - cropData.y;
+                            cropData.width = cropData.height * cropAspectRatio;
+                        }
+                    }
+                    updateCropSelection();
+                }
+            });
+        });
+        
+        // Start Crop Mode
+        document.getElementById('startCropBtn').addEventListener('click', () => {
+            if (!originalImage) return;
+            
+            isCropMode = true;
+            cropOverlay.classList.remove('hidden');
+            cropOverlay.classList.add('active');
+            
+            // Initialize crop to center with 80% of image
+            const initWidth = currentWidth * 0.8;
+            const initHeight = cropAspectRatio ? initWidth / cropAspectRatio : currentHeight * 0.8;
+            
+            cropData = {
+                x: (currentWidth - initWidth) / 2,
+                y: (currentHeight - initHeight) / 2,
+                width: initWidth,
+                height: Math.min(initHeight, currentHeight * 0.8)
+            };
+            
+            updateCropSelection();
+            document.getElementById('applyCropBtn').disabled = false;
+            document.getElementById('startCropBtn').innerHTML = '<i class="fas fa-crop-alt mr-2"></i>Cropping...';
+            
+            // Hide resize handles
+            document.querySelectorAll('.resize-handle').forEach(h => h.style.display = 'none');
+        });
+        
+        // Reset Crop
+        document.getElementById('resetCropBtn').addEventListener('click', () => {
+            exitCropMode();
+        });
+        
+        // Apply Crop
+        document.getElementById('applyCropBtn').addEventListener('click', () => {
+            if (!originalImage || !isCropMode) return;
+            
+            // Calculate scale between display and original
+            const scaleX = originalImage.width / currentWidth;
+            const scaleY = originalImage.height / currentHeight;
+            
+            // Create a temporary canvas to crop
+            const tempCanvas = document.createElement('canvas');
+            const cropWidth = Math.round(cropData.width);
+            const cropHeight = Math.round(cropData.height);
+            tempCanvas.width = cropWidth;
+            tempCanvas.height = cropHeight;
+            const tempCtx = tempCanvas.getContext('2d');
+            
+            // Apply background
+            if (backgroundColor !== 'transparent') {
+                tempCtx.fillStyle = backgroundColor;
+                tempCtx.fillRect(0, 0, cropWidth, cropHeight);
+            }
+            
+            // Apply filters
+            tempCtx.filter = `
+                brightness(${filters.brightness}%)
+                contrast(${filters.contrast}%)
+                saturate(${filters.saturation}%)
+                blur(${filters.blur}px)
+                grayscale(${filters.grayscale}%)
+                sepia(${filters.sepia}%)
+                invert(${filters.invert}%)
+                hue-rotate(${filters.hueRotate}deg)
+            `;
+            
+            // Draw cropped portion
+            tempCtx.drawImage(
+                originalImage,
+                cropData.x * scaleX,
+                cropData.y * scaleY,
+                cropData.width * scaleX,
+                cropData.height * scaleY,
+                0, 0,
+                cropWidth, cropHeight
+            );
+            
+            // Create new image from cropped canvas
+            const croppedImage = new Image();
+            croppedImage.onload = () => {
+                originalImage = croppedImage;
+                originalWidth = cropWidth;
+                originalHeight = cropHeight;
+                currentWidth = cropWidth;
+                currentHeight = cropHeight;
+                aspectRatio = cropWidth / cropHeight;
+                
+                // Reset filters since they're baked in
+                filters = {
+                    brightness: 100,
+                    contrast: 100,
+                    saturation: 100,
+                    blur: 0,
+                    grayscale: 0,
+                    sepia: 0,
+                    invert: 0,
+                    hueRotate: 0
+                };
+                
+                updateSliders();
+                updateFilterSliders();
+                renderImage();
+                exitCropMode();
+                
+                document.getElementById('originalSizeDisplay').textContent = `${originalWidth}×${originalHeight}`;
+            };
+            croppedImage.src = tempCanvas.toDataURL();
+        });
+        
+        // Exit Crop Mode
+        function exitCropMode() {
+            isCropMode = false;
+            cropOverlay.classList.add('hidden');
+            cropOverlay.classList.remove('active');
+            document.getElementById('applyCropBtn').disabled = true;
+            document.getElementById('startCropBtn').innerHTML = '<i class="fas fa-crop-alt mr-2"></i>Start Crop';
+            
+            // Show resize handles
+            document.querySelectorAll('.resize-handle').forEach(h => h.style.display = '');
+            
+            // Reset crop display
+            document.getElementById('cropX').textContent = '0';
+            document.getElementById('cropY').textContent = '0';
+            document.getElementById('cropW').textContent = '0';
+            document.getElementById('cropH').textContent = '0';
+        }
+        
+        // Update Crop Selection Visual
+        function updateCropSelection() {
+            cropSelection.style.left = cropData.x + 'px';
+            cropSelection.style.top = cropData.y + 'px';
+            cropSelection.style.width = cropData.width + 'px';
+            cropSelection.style.height = cropData.height + 'px';
+            
+            // Update info displays
+            document.getElementById('cropX').textContent = Math.round(cropData.x);
+            document.getElementById('cropY').textContent = Math.round(cropData.y);
+            document.getElementById('cropW').textContent = Math.round(cropData.width);
+            document.getElementById('cropH').textContent = Math.round(cropData.height);
+            cropInfoOverlay.textContent = `${Math.round(cropData.width)} × ${Math.round(cropData.height)}`;
+        }
+        
+        // Crop Selection Interactions
+        cropSelection.addEventListener('mousedown', (e) => {
+            if (e.target.hasAttribute('data-crop-handle')) {
+                cropAction = e.target.dataset.cropHandle;
+            } else {
+                cropAction = 'move';
+            }
+            isCropping = true;
+            cropStartX = e.clientX;
+            cropStartY = e.clientY;
+            cropStartData = { ...cropData };
+            e.preventDefault();
+            e.stopPropagation();
+        });
+        
+        function handleCropMove(e) {
+            const deltaX = e.clientX - cropStartX;
+            const deltaY = e.clientY - cropStartY;
+            
+            let newX = cropStartData.x;
+            let newY = cropStartData.y;
+            let newWidth = cropStartData.width;
+            let newHeight = cropStartData.height;
+            
+            if (cropAction === 'move') {
+                newX = Math.max(0, Math.min(currentWidth - cropStartData.width, cropStartData.x + deltaX));
+                newY = Math.max(0, Math.min(currentHeight - cropStartData.height, cropStartData.y + deltaY));
+            } else {
+                // Handle resize
+                switch(cropAction) {
+                    case 'se':
+                        newWidth = Math.max(50, cropStartData.width + deltaX);
+                        newHeight = cropAspectRatio ? newWidth / cropAspectRatio : Math.max(50, cropStartData.height + deltaY);
+                        break;
+                    case 'sw':
+                        newWidth = Math.max(50, cropStartData.width - deltaX);
+                        newX = cropStartData.x + cropStartData.width - newWidth;
+                        newHeight = cropAspectRatio ? newWidth / cropAspectRatio : Math.max(50, cropStartData.height + deltaY);
+                        break;
+                    case 'ne':
+                        newWidth = Math.max(50, cropStartData.width + deltaX);
+                        newHeight = cropAspectRatio ? newWidth / cropAspectRatio : Math.max(50, cropStartData.height - deltaY);
+                        if (!cropAspectRatio) newY = cropStartData.y + cropStartData.height - newHeight;
+                        else newY = cropStartData.y + cropStartData.height - newHeight;
+                        break;
+                    case 'nw':
+                        newWidth = Math.max(50, cropStartData.width - deltaX);
+                        newX = cropStartData.x + cropStartData.width - newWidth;
+                        newHeight = cropAspectRatio ? newWidth / cropAspectRatio : Math.max(50, cropStartData.height - deltaY);
+                        if (!cropAspectRatio) newY = cropStartData.y + cropStartData.height - newHeight;
+                        else newY = cropStartData.y + cropStartData.height - newHeight;
+                        break;
+                    case 'e':
+                        newWidth = Math.max(50, cropStartData.width + deltaX);
+                        if (cropAspectRatio) newHeight = newWidth / cropAspectRatio;
+                        break;
+                    case 'w':
+                        newWidth = Math.max(50, cropStartData.width - deltaX);
+                        newX = cropStartData.x + cropStartData.width - newWidth;
+                        if (cropAspectRatio) newHeight = newWidth / cropAspectRatio;
+                        break;
+                    case 'n':
+                        newHeight = Math.max(50, cropStartData.height - deltaY);
+                        newY = cropStartData.y + cropStartData.height - newHeight;
+                        if (cropAspectRatio) newWidth = newHeight * cropAspectRatio;
+                        break;
+                    case 's':
+                        newHeight = Math.max(50, cropStartData.height + deltaY);
+                        if (cropAspectRatio) newWidth = newHeight * cropAspectRatio;
+                        break;
+                }
+            }
+            
+            // Constrain to image bounds
+            newX = Math.max(0, newX);
+            newY = Math.max(0, newY);
+            if (newX + newWidth > currentWidth) newWidth = currentWidth - newX;
+            if (newY + newHeight > currentHeight) newHeight = currentHeight - newY;
+            
+            cropData = { x: newX, y: newY, width: newWidth, height: newHeight };
+            updateCropSelection();
+        }
+
+        // Drag and Drop
+        const dropArea = document.querySelector('label[for="imageUpload"]');
+        
+        ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
+            dropArea.addEventListener(eventName, preventDefaults, false);
+        });
+
+        function preventDefaults(e) {
+            e.preventDefault();
+            e.stopPropagation();
+        }
+
+        ['dragenter', 'dragover'].forEach(eventName => {
+            dropArea.addEventListener(eventName, () => {
+                dropArea.classList.add('bg-blue-500/20');
+            });
+        });
+
+        ['dragleave', 'drop'].forEach(eventName => {
+            dropArea.addEventListener(eventName, () => {
+                dropArea.classList.remove('bg-blue-500/20');
+            });
+        });
+
+        dropArea.addEventListener('drop', (e) => {
+            const file = e.dataTransfer.files[0];
+            if (file && file.type.startsWith('image/')) {
+                imageUpload.files = e.dataTransfer.files;
+                imageUpload.dispatchEvent(new Event('change'));
+            }
+        });
+    </script>
+</body>
+</html>
